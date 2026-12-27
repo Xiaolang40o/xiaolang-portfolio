@@ -40,7 +40,7 @@ _FORMATS = {
     "uri": re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://\S+$"),
     "date-time": re.compile(r"^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}"),
     "date": re.compile(r"^\d{4}-\d{2}-\d{2}$"),
-    "ipv4": re.compile(r"^(\d{1,3}\.){3}\d{1,3}$"),
+    "ipv4": re.compile(r"^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$"),
 }
 
 class Validator:
@@ -57,32 +57,55 @@ class Validator:
         self.errors.append(ValidationError(path, msg, rule))
 
     def _resolve(self, schema):
+        seen_refs = set()
         while isinstance(schema, dict) and "$ref" in schema:
             ref = schema["$ref"]
-            if not ref.startswith("#/"):
+            if ref in seen_refs:
+                raise ValueError(f"circular $ref: {ref}")
+            seen_refs.add(ref)
+            if not isinstance(ref, str) or not (ref == "#" or ref.startswith("#/")):
                 raise ValueError(f"only local $ref supported: {ref}")
             node = self.root
-            for part in ref[2:].split("/"):
-                node = node[part.replace("~1", "/").replace("~0", "~")]
+            for part in ([] if ref == "#" else ref[2:].split("/")):
+                key = part.replace("~1", "/").replace("~0", "~")
+                if not isinstance(node, dict) or key not in node:
+                    raise ValueError(f"unresolvable $ref: {ref}")
+                node = node[key]
             merged = dict(node)
             merged.update({k: v for k, v in schema.items() if k != "$ref"})
             schema = merged
         return schema
 
-    def _check(self, data, schema, path):
+    def _check(self, data, schema, path, _depth=0):
+        if _depth > 200:
+            self._err(path, "nesting too deep (possible circular schema/data)", "max-depth")
+            return
         if isinstance(schema, bool):
             if not schema:
                 self._err(path, "value not allowed (schema is false)", "false-schema")
             return
         schema = self._resolve(schema)
+        _KNOWN = {"type","enum","const","required","properties","additionalProperties",
+                  "items","minItems","maxItems","uniqueItems","minimum","maximum",
+                  "exclusiveMinimum","exclusiveMaximum","multipleOf","minLength",
+                  "maxLength","pattern","format","minProperties","maxProperties",
+                  "allOf","anyOf","oneOf","not","$ref","$defs","definitions",
+                  "title","description","default","examples","$schema","$id","$comment"}
+        for kw in schema:
+            if kw not in _KNOWN:
+                self._err(path, f"unsupported keyword {kw!r} (not validated)", "unsupported-keyword")
 
         if "const" in schema and data != schema["const"]:
             self._err(path, f"must equal {schema['const']!r}, got {data!r}", "const")
-        if "enum" in schema and data not in schema["enum"]:
+        if "enum" in schema and not any(
+                type(data) is type(e) and data == e or
+                (isinstance(data, (int, float)) and isinstance(e, (int, float))
+                 and not isinstance(data, bool) and not isinstance(e, bool) and data == e)
+                for e in schema["enum"]):
             self._err(path, f"must be one of {schema['enum']!r}, got {data!r}", "enum")
 
         for sub in schema.get("allOf", []):
-            self._check(data, sub, path)
+            self._check(data, sub, path, _depth + 1)
         if "anyOf" in schema:
             if not any(self._sub_ok(data, s, path) for s in schema["anyOf"]):
                 self._err(path, "does not match any schema in anyOf", "anyOf")
@@ -106,15 +129,17 @@ class Validator:
                 self._err(path, f"{data} > maximum {schema['maximum']}", "maximum")
             if "exclusiveMinimum" in schema:
                 em = schema["exclusiveMinimum"]
-                if isinstance(em, (int, float)) and data <= em:
+                if isinstance(em, (int, float)) and not isinstance(em, bool) and data <= em:
                     self._err(path, f"{data} <= exclusiveMinimum {em}", "exclusiveMinimum")
             if "exclusiveMaximum" in schema:
                 em = schema["exclusiveMaximum"]
-                if isinstance(em, (int, float)) and data >= em:
+                if isinstance(em, (int, float)) and not isinstance(em, bool) and data >= em:
                     self._err(path, f"{data} >= exclusiveMaximum {em}", "exclusiveMaximum")
             if "multipleOf" in schema:
                 m = schema["multipleOf"]
-                if m and abs(data / m - round(data / m)) > 1e-9:
+                if not isinstance(m, (int, float)) or isinstance(m, bool) or m == 0:
+                    self._err(path, f"invalid multipleOf {m!r} in schema", "multipleOf")
+                elif abs(data / m - round(data / m)) > 1e-9:
                     self._err(path, f"{data} is not a multiple of {m}", "multipleOf")
 
         if isinstance(data, str):
@@ -122,8 +147,14 @@ class Validator:
                 self._err(path, f"length {len(data)} < minLength {schema['minLength']}", "minLength")
             if "maxLength" in schema and len(data) > schema["maxLength"]:
                 self._err(path, f"length {len(data)} > maxLength {schema['maxLength']}", "maxLength")
-            if "pattern" in schema and not re.search(schema["pattern"], data):
-                self._err(path, f"{data!r} does not match pattern {schema['pattern']!r}", "pattern")
+            if "pattern" in schema:
+                try:
+                    matched = re.search(schema["pattern"], data)
+                except (re.error, TypeError):
+                    self._err(path, f"invalid pattern in schema: {schema['pattern']!r}", "pattern")
+                else:
+                    if not matched:
+                        self._err(path, f"{data!r} does not match pattern {schema['pattern']!r}", "pattern")
             fmt = schema.get("format")
             if fmt in _FORMATS and not _FORMATS[fmt].match(data):
                 self._err(path, f"{data!r} is not a valid {fmt}", "format")
@@ -141,7 +172,7 @@ class Validator:
                     seen.append(item)
             if "items" in schema:
                 for i, item in enumerate(data):
-                    self._check(item, schema["items"], f"{path}[{i}]")
+                    self._check(item, schema["items"], f"{path}[{i}]", _depth + 1)
 
         if isinstance(data, dict):
             for req in schema.get("required", []):
@@ -156,16 +187,16 @@ class Validator:
             for key, value in data.items():
                 child = f"{path}.{key}" if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", key) else f"{path}[{key!r}]"
                 if key in props:
-                    self._check(value, props[key], child)
+                    self._check(value, props[key], child, _depth + 1)
                 elif addl is False:
                     self._err(child, f"additional property {key!r} not allowed", "additionalProperties")
                 elif isinstance(addl, dict):
-                    self._check(value, addl, child)
+                    self._check(value, addl, child, _depth + 1)
 
     def _sub_ok(self, data, schema, path):
         saved = self.errors
         self.errors = []
-        self._check(data, schema, path)
+        self._check(data, schema, path, 0)
         ok = not self.errors
         self.errors = saved
         return ok
@@ -179,11 +210,15 @@ def main(argv=None):
     if len(argv) != 2:
         print("usage: schema_validator.py <schema.json> <data.json>", file=sys.stderr)
         return 2
-    with open(argv[0], encoding="utf-8") as f:
-        schema = json.load(f)
-    with open(argv[1], encoding="utf-8") as f:
-        data = json.load(f)
-    errors = validate(data, schema)
+    try:
+        with open(argv[0], encoding="utf-8") as f:
+            schema = json.load(f)
+        with open(argv[1], encoding="utf-8") as f:
+            data = json.load(f)
+        errors = validate(data, schema)
+    except (OSError, json.JSONDecodeError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     if errors:
         print(f"INVALID: {len(errors)} error(s)")
         for e in errors:
