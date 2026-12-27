@@ -1,0 +1,6 @@
+SKU,name,price
+ A1 ,Widget,$12.5
+A1,Widget,12.50
+B2,,-3
+C3,Gadget,abc
+D4,Gizmo,"1,299"
