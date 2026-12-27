@@ -1,0 +1,23 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run all tool tests
+        run: |
+          for d in csv-cleaner api-validator webhook-tester schema-validator docs-auditor; do
+            echo "== $d"
+            (cd "$d" && python3 -m unittest discover -p 'test_*.py' -v)
+          done
+      - name: Smoke demos
+        run: |
+          python3 webhook-tester/webhook_tester.py --selftest
+          python3 api-validator/api_validator.py --demo || test $? -eq 1
