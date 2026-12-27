@@ -1,0 +1,5 @@
+{"type":"object","required":["id","title","budgetUsdc"],"additionalProperties":false,
+ "properties":{"id":{"type":"string","pattern":"^[0-9a-f-]{36}$"},
+ "title":{"type":"string","minLength":3},
+ "budgetUsdc":{"type":"number","minimum":0},
+ "status":{"enum":["open","assigned","done"]}}}
