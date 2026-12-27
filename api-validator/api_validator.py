@@ -18,6 +18,7 @@ import json
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
@@ -36,8 +37,25 @@ def get_path(obj, path):
     return True, cur
 
 
+MAX_BODY = 5 * 1024 * 1024  # cap response size (memory DoS guard)
+
+def _strict_eq(a, b):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    return a == b
+
 def check_endpoint(ep, timeout=10):
     """请求单个端点并校验，返回结果 dict。"""
+    if not isinstance(ep, dict) or not ep.get("url"):
+        return {"name": "?", "method": "?", "url": None, "elapsed_ms": 0, "ok": False,
+                "checks": [{"check": "config", "ok": False,
+                            "detail": "endpoint must be an object with a url"}]}
+    scheme = urllib.parse.urlparse(str(ep["url"])).scheme.lower()
+    if scheme not in ("http", "https"):
+        return {"name": ep.get("name", ep["url"]), "method": "?", "url": ep["url"],
+                "elapsed_ms": 0, "ok": False,
+                "checks": [{"check": "config", "ok": False,
+                            "detail": f"refused non-http(s) URL scheme {scheme!r} (SSRF/local-file guard)"}]}
     name = ep.get("name", ep.get("url", "?"))
     method = ep.get("method", "GET").upper()
     url = ep["url"]
@@ -51,9 +69,9 @@ def check_endpoint(ep, timeout=10):
     start = time.time()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            status, raw = resp.status, resp.read()
+            status, raw = resp.status, resp.read(MAX_BODY + 1)
     except urllib.error.HTTPError as e:
-        status, raw = e.code, e.read()
+        status, raw = e.code, e.read(MAX_BODY + 1)
     except Exception as e:  # 网络错误也记为失败，不崩溃
         result["elapsed_ms"] = round((time.time() - start) * 1000)
         result["checks"].append({"check": "request", "ok": False, "detail": f"{type(e).__name__}: {e}"})
@@ -61,6 +79,10 @@ def check_endpoint(ep, timeout=10):
         return result
     result["elapsed_ms"] = round((time.time() - start) * 1000)
     result["status"] = status
+    if len(raw) > MAX_BODY:
+        result["checks"].append({"check": "body_size", "ok": False,
+                                 "detail": f"response exceeds {MAX_BODY} bytes cap"})
+        raw = raw[:MAX_BODY]
 
     expect_status = ep.get("expect_status", 200)
     result["checks"].append({
@@ -77,7 +99,7 @@ def check_endpoint(ep, timeout=10):
     for path, expected in (ep.get("expect_fields") or {}).items():
         found, value = get_path(payload, path) if payload is not None else (False, None)
         result["checks"].append({
-            "check": f"field {path}", "ok": found and value == expected,
+            "check": f"field {path}", "ok": found and _strict_eq(value, expected),
             "detail": f"got {value!r}, expect {expected!r}" if found else "field missing"})
     for path in ep.get("require_fields") or []:
         found, value = get_path(payload, path) if payload is not None else (False, None)
@@ -93,7 +115,9 @@ def check_endpoint(ep, timeout=10):
 
 
 def run_config(config, timeout=10):
-    endpoints = config.get("endpoints", [])
+    endpoints = config.get("endpoints", []) if isinstance(config, dict) else []
+    if not isinstance(endpoints, list):
+        endpoints = []
     results = [check_endpoint(ep, timeout=timeout) for ep in endpoints]
     return {"total": len(results),
             "passed": sum(1 for r in results if r["ok"]),
@@ -136,7 +160,7 @@ class _MockHandler(BaseHTTPRequestHandler):
             self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
+        length = min(max(int(self.headers.get("Content-Length", 0) or 0), 0), MAX_BODY)
         body = json.loads(self.rfile.read(length) or b"{}")
         if self.path == "/echo":
             self._send(201, {"received": body, "ok": True})
