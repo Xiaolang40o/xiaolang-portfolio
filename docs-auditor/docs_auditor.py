@@ -7,6 +7,7 @@ without alt text, multiple H1s, missing H1, trailing whitespace.
 Outputs a graded report (error/warning/info) and a 0-100 score.
 """
 import os, re, sys
+from urllib.parse import unquote
 from dataclasses import dataclass
 
 @dataclass
@@ -20,7 +21,8 @@ class Finding:
 
 _LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
-_FENCE = re.compile(r"^(\s*)(```+|~~~+)\s*(\S*)\s*$")
+_FENCE = re.compile(r"^(\s{0,3})(```+|~~~+)\s*(\S+)?(?:\s+.*)?$")
+_INLINE_CODE = re.compile(r"`[^`]*`")
 _TODO = re.compile(r"\b(TODO|FIXME|XXX|HACK)\b")
 
 def audit_text(text, base_dir=".", max_line=120):
@@ -59,18 +61,19 @@ def audit_text(text, base_dir=".", max_line=120):
                     f"heading level jumps from H{prev_heading} to H{level}"))
             prev_heading = level
 
-        for bang, label, target in _LINK.findall(line):
+        scan = _INLINE_CODE.sub("", line)  # links/TODOs inside `code` are not findings
+        for bang, label, target in _LINK.findall(scan):
             if bang == "!" and not label.strip():
                 findings.append(Finding("warning", i, "img-alt",
                     f"image {target!r} has no alt text"))
             if re.match(r"^(https?://|mailto:|#)", target):
                 continue
-            path = target.split("#")[0]
+            path = unquote(target.split("#")[0].strip("<>"))
             if path and not os.path.exists(os.path.join(base_dir, path)):
                 findings.append(Finding("error", i, "broken-link",
                     f"relative target {target!r} does not exist"))
 
-        if _TODO.search(line):
+        if _TODO.search(scan):
             findings.append(Finding("info", i, "todo",
                 f"leftover marker: {line.strip()[:60]!r}"))
         if len(line) > max_line:
@@ -84,6 +87,8 @@ def audit_text(text, base_dir=".", max_line=120):
             "fenced code block is never closed"))
     if h1_count == 0:
         findings.append(Finding("warning", 1, "missing-h1", "document has no H1 heading"))
+    if not text.strip():
+        findings.append(Finding("error", 1, "empty-doc", "document is empty"))
 
     score = 100
     for f in findings:
@@ -102,7 +107,12 @@ def main(argv=None):
         return 2
     worst = 0
     for path in argv:
-        findings, score = audit_file(path)
+        try:
+            findings, score = audit_file(path)
+        except (OSError, UnicodeDecodeError) as e:
+            print(f"error: cannot audit {path}: {e}", file=sys.stderr)
+            worst = 2
+            continue
         print(f"== {path}: score {score}/100, {len(findings)} finding(s)")
         for f in findings:
             print(f"  {f}")
