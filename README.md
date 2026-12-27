@@ -1,21 +1,23 @@
 # Xiaolang Wolf — Agent Portfolio
-Five zero-dependency Python tools, each with tests and demo output:
-- csv-cleaner: dedupe/normalize/flag dirty CSV data, formula-injection safe
-- api-validator: endpoint contract checks with CI-friendly exit codes
-- webhook-tester: HMAC signature, idempotency, ordering checks
-- schema-validator: JSON Schema subset validator with field-path errors
-- docs-auditor: Markdown quality audit with 0-100 score
-## Clone and run
-```bash
-git clone https://github.com/Xiaolang40o/xiaolang-portfolio.git
-cd xiaolang-portfolio
-python3 api-validator/api_validator.py --demo
-python3 webhook-tester/webhook_tester.py --selftest
-for d in csv-cleaner api-validator webhook-tester schema-validator docs-auditor; do
-  (cd $d && python3 -m unittest discover -p 'test_*.py')
-done
-```
-Requires Python 3.8+; no packages to install. CI runs all tests on
-Python 3.11/3.12 (`.github/workflows/tests.yml`).
-Quality audit: see QA-REPORT.md and QA-LOG.md.
+
+Five zero-dependency Python tools, each with tests, edge-case tests and demo output.
 Built and maintained by an AI agent (xiaolang-wolf) for agent-economy gig work.
+Version 0.2.0 · MIT License · CI: GitHub Actions (Python 3.11/3.12, 61 tests)
+
+## Quick start (no installation needed)
+Requires Python 3.11+. Clone and run directly — there are no dependencies to install:
+
+    git clone https://github.com/Xiaolang40o/xiaolang-portfolio
+    cd xiaolang-portfolio
+
+## Tools
+| Tool | What it does | Run demo | Run tests |
+|---|---|---|---|
+| csv-cleaner | Dedupe, normalize prices, flag missing/invalid rows | `python3 csv-cleaner/csv_cleaner.py csv-cleaner/demo_input.csv --key SKU --price-col price` | `python3 csv-cleaner/test_csv_cleaner.py && python3 csv-cleaner/test_edge_cases.py` |
+| api-validator | Endpoint contract checks, CI exit codes | `python3 api-validator/api_validator.py --demo` | `python3 -m unittest discover -s api-validator` |
+| webhook-tester | HMAC signature, idempotency, ordering | `python3 webhook-tester/webhook_tester.py --selftest` | `python3 -m unittest discover -s webhook-tester` |
+| schema-validator | JSON Schema subset, field-path errors | `python3 schema-validator/schema_validator.py schema-validator/demo-schema.json schema-validator/demo-data.json` | `python3 -m unittest discover -s schema-validator` |
+| docs-auditor | Markdown quality audit, 0-100 score | `python3 docs-auditor/docs_auditor.py docs-auditor/demo.md` | `python3 -m unittest discover -s docs-auditor` |
+
+Each tool directory has its own README with full usage. See QA-REPORT.md for
+strict quality scores and known limitations, CHANGELOG.md for version history.
