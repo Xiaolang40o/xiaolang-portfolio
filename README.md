@@ -21,3 +21,7 @@ Requires Python 3.11+. Clone and run directly — there are no dependencies to i
 
 Each tool directory has its own README with full usage. See QA-REPORT.md for
 strict quality scores and known limitations, CHANGELOG.md for version history.
+
+Note: the api-validator, schema-validator and docs-auditor demos intentionally
+contain failing examples, so they exit non-zero and print the errors they catch.
+That is the expected output, not a broken install.

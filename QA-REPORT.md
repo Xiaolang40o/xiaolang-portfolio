@@ -69,5 +69,4 @@ Next: reference links + anchor validation, config file, directory mode.
 ## Repo-level
 - Clone-and-run verified from a clean copy: all 5 test suites pass, demos run.
 - CI added: .github/workflows/tests.yml (Python 3.11/3.12, all tests + smoke).
-- Remaining commercial gap (all tools): no packaging (pip), no versioning/
-  changelog, no license file, READMEs uneven in language, no benchmarks.
+- Remaining commercial gap (all tools): no packaging (pip), READMEs uneven in language, no benchmarks. (LICENSE, CHANGELOG and VERSION added in v0.2.0 after this QA pass.)
