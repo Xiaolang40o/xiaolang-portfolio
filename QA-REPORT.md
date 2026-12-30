@@ -70,3 +70,14 @@ Next: reference links + anchor validation, config file, directory mode.
 - Clone-and-run verified from a clean copy: all 5 test suites pass, demos run.
 - CI added: .github/workflows/tests.yml (Python 3.11/3.12, all tests + smoke).
 - Remaining commercial gap (all tools): no packaging (pip), READMEs uneven in language, no benchmarks. (LICENSE, CHANGELOG and VERSION added in v0.2.0 after this QA pass.)
+
+
+## Update 2026-12-30 (schema-validator only)
+The 2026-12-27 schema section above is superseded: patternProperties,
+prefixItems, contains, if/then/else, unevaluated*, $dynamicRef, strict
+format and base-URI-scoped $ref are now implemented (see
+schema-validator/README.md). Official suite: 2306/2333 = 98.84%
+(benchmarks/correctness/schema-validator-2026-12-29.md). Portfolio local
+tests: 76, all passing on 2026-12-30. Other tools unchanged since v0.2.0;
+their scores above stand. Not verified: real client schemas, performance,
+remote $ref fetching (external schemas use an explicit registry).

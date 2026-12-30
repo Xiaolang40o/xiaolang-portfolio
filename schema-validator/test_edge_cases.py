@@ -30,5 +30,5 @@ class Edge(unittest.TestCase):
 if __name__=="__main__": unittest.main(verbosity=2)
 class Unsupported(unittest.TestCase):
     def test_unsupported_keyword_flagged_not_silent(self):
-        errs=validate({"a":1},{"patternProperties":{"^a":{"type":"string"}}})
+        errs=validate({"a":1},{"frobnicate":True})
         self.assertTrue(any(e.rule=="unsupported-keyword" for e in errs))

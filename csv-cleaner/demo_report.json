@@ -3,7 +3,8 @@
   "issues": {
     "duplicate": 1,
     "missing:name": 1,
-    "invalid_price": 2
+    "invalid_price": 2,
+    "formula_escaped": 1
   },
   "flagged": [
     {
